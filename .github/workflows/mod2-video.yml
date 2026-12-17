@@ -1,0 +1,38 @@
+name: MOD2 Video experimental firmware
+on:
+  push:
+    branches: [mod2-video-mvp0]
+    paths: ['MOD2_Video/**', '.github/workflows/mod2-video.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-2.0-0
+      - run: make -C MOD2_Video test all
+      - run: |
+          cd MOD2_Video
+          for mode in 0 1 2 3; do SDL_VIDEODRIVER=dummy python3 preview.py --mode "$mode" --frames 3; done
+  firmware:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [seeed_xiao_rp2350, pico]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib cmake ninja-build
+      - run: git clone --branch 2.2.0 --depth 1 --recurse-submodules --shallow-submodules https://github.com/raspberrypi/pico-sdk.git /tmp/pico-sdk
+      - run: |
+          export PICO_SDK_PATH=/tmp/pico-sdk
+          cmake -S MOD2_Video -B build-video -G Ninja -DPICO_BOARD=${{ matrix.board }} -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-video
+          arm-none-eabi-size build-video/mod2_video.elf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod2-video-${{ matrix.board }}
+          path: build-video/mod2_video.uf2
+          if-no-files-found: error
